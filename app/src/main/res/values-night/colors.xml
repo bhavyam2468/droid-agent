@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#000000</color>
+    <color name="ink">#EEF0F6</color>
+    <color name="muted">#868C9C</color>
+    <color name="glass">#12FFFFFF</color>
+    <color name="glass_stroke">#1FFFFFFF</color>
+    <color name="attention">#FF8B7B</color>
+</resources>

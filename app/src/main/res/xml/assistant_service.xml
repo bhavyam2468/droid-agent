@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="dev.droidagent.assistant.StubRecognitionService"
+    android:sessionService="dev.droidagent.assistant.AgentSessionService"
+    android:settingsActivity="dev.droidagent.SettingsActivity"
+    android:supportsAssist="true" />

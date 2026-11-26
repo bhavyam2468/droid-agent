@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The palette. Light theme here, dark theme in values-night. Nothing else defines a color. -->
+<resources>
+    <color name="surface">#F3F4F8</color>
+    <color name="ink">#15171D</color>
+    <color name="muted">#6C7182</color>
+    <!-- Frosted panels: translucent fill + hairline edge. -->
+    <color name="glass">#9EFFFFFF</color>
+    <color name="glass_stroke">#1A15171D</color>
+    <!-- The one color reserved for problems. -->
+    <color name="attention">#C8483A</color>
+</resources>

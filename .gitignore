@@ -14,3 +14,10 @@ wheels/
 .env
 .env.*
 !.env.example
+
+# Android / Gradle
+.gradle/
+.kotlin/
+local.properties
+*.apk
+.idea/

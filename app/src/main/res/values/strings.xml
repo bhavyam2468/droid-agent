@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Droid</string>
+    <string name="settings">Settings</string>
+    <string name="hint_idle">Tap the line to talk</string>
+    <string name="hint_connecting">Connecting…</string>
+    <string name="hint_listening">Listening</string>
+    <string name="hint_speaking">Speaking</string>
+    <string name="caption_you">You</string>
+
+    <string name="row_voice">Voice</string>
+    <string name="row_appearance">Appearance</string>
+    <string name="row_permissions">Permissions</string>
+    <string name="row_about">About</string>
+    <string name="row_assistant">Default assistant</string>
+    <string name="row_microphone">Microphone</string>
+    <string name="row_api_key">Gemini key</string>
+    <string name="row_version">Version</string>
+    <string name="row_model">Voice model</string>
+
+    <string name="section_color">Color</string>
+    <string name="section_shape">Shape</string>
+    <string name="section_captions">Captions</string>
+    <string name="color_monochrome">Monochrome</string>
+    <string name="color_wallpaper">Wallpaper</string>
+    <string name="color_custom">Custom</string>
+    <string name="color_spectrum">Spectrum</string>
+    <string name="shape_phone">Match my phone</string>
+    <string name="shape_rounded">Rounded</string>
+    <string name="shape_square">Square</string>
+    <string name="captions_copilot">Show captions in co-pilot</string>
+    <string name="wallpaper_fallback">Your wallpaper has no color, so this looks like Monochrome.</string>
+
+    <string name="value_active">On</string>
+    <string name="value_set">Set up</string>
+    <string name="value_allowed">Allowed</string>
+    <string name="value_allow">Allow</string>
+    <string name="value_found">Found</string>
+    <string name="value_missing">Missing — add to .env</string>
+    <string name="value_all_set">All set</string>
+    <string name="value_needed">%d needed</string>
+
+    <string name="setup_title">Set up Droid</string>
+    <string name="setup_body">Three things, then it\'s ready whenever you hold the home button.</string>
+</resources>
