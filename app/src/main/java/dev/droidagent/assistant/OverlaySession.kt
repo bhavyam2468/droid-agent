@@ -51,6 +51,8 @@ class OverlaySession(context: Context) : VoiceInteractionSession(context), Stage
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        // onShow can run again without an onHide in between (assist pressed twice): drop the old listener.
+        unsubscribe?.invoke()
         var wasActive = false
         unsubscribe = Assistant.state.observe { state ->
             if (state.phase != Phase.Idle) wasActive = true

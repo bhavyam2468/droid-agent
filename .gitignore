@@ -20,4 +20,5 @@ wheels/
 .kotlin/
 local.properties
 *.apk
+*.aab
 .idea/

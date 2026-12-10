@@ -47,12 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    config = Config.from_env()
-
-    serial = args.serial or config.adb_serial
-    adb = ADBController(serial=serial)
 
     try:
+        config = Config.from_env()
+        adb = ADBController(serial=args.serial or config.adb_serial)
+
         if args.check_adb:
             connected = adb.ensure_connected()
             app = adb.get_current_app()

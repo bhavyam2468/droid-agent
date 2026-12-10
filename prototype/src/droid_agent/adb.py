@@ -33,14 +33,22 @@ class ADBController:
         if self.serial:
             cmd.extend(["-s", self.serial])
         cmd.extend(args)
+        return self._run(cmd, timeout)
 
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+    @staticmethod
+    def _run(cmd: list[str], timeout: float) -> str:
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise ADBError("`adb` was not found on PATH. Install Android platform-tools.") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ADBError(f"Command `{' '.join(cmd)}` timed out after {timeout:.0f}s.") from exc
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout).strip()
             raise ADBError(f"Command `{' '.join(cmd)}` failed: {err}")
@@ -96,9 +104,7 @@ class ADBController:
         )
 
     def _list_devices(self) -> dict[str, str]:
-        out = subprocess.run(
-            ["adb", "devices"], capture_output=True, text=True, check=True
-        ).stdout
+        out = self._run(["adb", "devices"], timeout=15.0)
         devices: dict[str, str] = {}
         for line in out.splitlines()[1:]:
             parts = line.split()
@@ -115,7 +121,7 @@ class ADBController:
                 timeout=5.0,
                 check=False,
             )
-        except subprocess.TimeoutExpired:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
             pass
 
     def is_keyboard_visible(self) -> bool:
@@ -136,10 +142,10 @@ class ADBController:
                 timeout=3.0,
                 check=False,
             )
-            match = re.search(r"IP address:\s*(\d+\.\d+\.\d+\.\d+)", proc.stdout)
-            return match.group(1) if match else None
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
             return None
+        match = re.search(r"IP address:\s*(\d+\.\d+\.\d+\.\d+)", proc.stdout)
+        return match.group(1) if match else None
 
     def dump_ui_xml(self) -> str:
         """Dump the current Android accessibility tree XML."""
@@ -210,7 +216,7 @@ class ADBController:
                     pkg = line.split(":", 1)[1].strip()
                     apps[pkg] = InstalledApp(name=current_name, package=pkg)
                     current_name = None
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
             pass
 
         # Query all launcher-capable packages via adb cmd package query-activities.
@@ -236,9 +242,13 @@ class ADBController:
 
         return sorted(apps.values(), key=lambda a: a.name.lower())
 
-    def open_app(self, query: str) -> str:
-        """Resolve an app name or package and launch it via monkey."""
-        apps = self.list_installed_apps()
+    def open_app(self, query: str, apps: list[InstalledApp] | None = None) -> str:
+        """Resolve an app name or package and launch it.
+
+        Pass ``apps`` (from :meth:`list_installed_apps`) to skip listing them again.
+        """
+        if apps is None:
+            apps = self.list_installed_apps()
         q = query.strip().lower()
 
         target_pkg: str | None = None
@@ -309,32 +319,14 @@ class ADBController:
 
     @staticmethod
     def _escape_adb_text(text: str) -> str:
-        """Escape characters for `adb shell input text`."""
-        # `adb shell input text` runs through sh on device; %s represents space.
-        replacements = {
-            "\\": "\\\\",
-            '"': '\\"',
-            "'": "\\'",
-            "(": "\\(",
-            ")": "\\)",
-            "&": "\\&",
-            "<": "\\<",
-            ">": "\\>",
-            "|": "\\|",
-            ";": "\\;",
-            "$": "\\$",
-            "`": "\\`",
-            "*": "\\*",
-            "?": "\\?",
-            " ": "%s",
-        }
-        out: list[str] = []
-        for ch in text:
-            if ch in replacements:
-                out.append(replacements[ch])
-            else:
-                out.append(ch)
-        return "".join(out)
+        """Quote text for `adb shell input text`.
+
+        adb hands the command line to the device's `sh`, so the text is wrapped in
+        single quotes (nothing inside is special to sh). `input text` itself treats
+        `%s` as a space and splits on real spaces, so spaces become `%s`.
+        """
+        encoded = text.replace(" ", "%s")
+        return "'" + encoded.replace("'", "'\\''") + "'"
 
     def scroll(self, direction: str) -> None:
         w, h = self.get_screen_size()

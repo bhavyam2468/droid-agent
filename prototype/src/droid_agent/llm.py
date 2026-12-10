@@ -84,6 +84,23 @@ def extract_json_object(raw: str) -> dict[str, Any]:
     return json.loads(cleaned)
 
 
+def _as_int(value: Any) -> int | None:
+    """Models sometimes send "3" or 3.0 for an index; anything unusable becomes None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_float(value: Any, default: float) -> float:
+    try:
+        return float(value) if value is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
 def _is_decisions_api_model(model: str) -> bool:
     m = model.lower()
     return any(tok in m for tok in ("decider", "decision", "/jev", "/clef", "mercury-decide"))
@@ -199,7 +216,7 @@ class OpenRouterClient:
         return {
             "Authorization": f"Bearer {self.config.openrouter_api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/droid-agent",
+            "HTTP-Referer": "https://github.com/bhavyam2468/droid-agent",
             "X-Title": "droid-agent",
         }
 
@@ -210,6 +227,12 @@ class OpenRouterClient:
         else:
             root = base.rstrip("/")
         return f"{root}/api/alpha/decisions"
+
+    def _post(self, url: str, payload: dict[str, Any]) -> httpx.Response:
+        try:
+            return self._client.post(url, headers=self._headers(), json=payload)
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"Request to {url} failed: {exc}") from exc
 
     def _chat_json(self, model: str, system_prompt: str, user_prompt: str) -> dict[str, Any]:
         self.config.validate_for_llm()
@@ -223,22 +246,29 @@ class OpenRouterClient:
             "temperature": 0.1,
             "response_format": {"type": "json_object"},
         }
-        resp = self._client.post(url, headers=self._headers(), json=payload)
+        resp = self._post(url, payload)
         if resp.status_code == 400 and "response_format" in resp.text.lower():
             payload.pop("response_format", None)
-            resp = self._client.post(url, headers=self._headers(), json=payload)
+            resp = self._post(url, payload)
         if resp.status_code >= 400:
             raise RuntimeError(
                 f"OpenRouter API error ({resp.status_code}) for model {model}: {resp.text}"
             )
-        data = resp.json()
-        message = data["choices"][0]["message"]
-        content = (message.get("content") or "").strip()
+        try:
+            choice = resp.json()["choices"][0]
+            content = (choice["message"].get("content") or "").strip()
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError(
+                f"Unexpected chat completions response from {model}: {resp.text[:300]}"
+            ) from exc
         if not content:
             raise RuntimeError(
-                f"Model {model} returned empty content (finish_reason={data['choices'][0].get('finish_reason')})."
+                f"Model {model} returned empty content (finish_reason={choice.get('finish_reason')})."
             )
-        return extract_json_object(content)
+        try:
+            return extract_json_object(content)
+        except ValueError as exc:
+            raise RuntimeError(f"Model {model} did not return valid JSON: {content[:300]}") from exc
 
     def _decide_via_decisions_api(
         self,
@@ -278,19 +308,19 @@ class OpenRouterClient:
                 }
             },
         }
-        resp = self._client.post(
-            self._decisions_url(),
-            headers=self._headers(),
-            json=payload,
-        )
+        resp = self._post(self._decisions_url(), payload)
         if resp.status_code >= 400:
             raise RuntimeError(
                 f"OpenRouter Decisions API error ({resp.status_code}) for model "
                 f"{self.config.decisions_model}: {resp.text}"
             )
-        data = resp.json()
-        answer = data["answers"]["next_action"]
-        choice = str(answer["choice"])
+        try:
+            answer = resp.json()["answers"]["next_action"]
+            choice = str(answer["choice"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError(
+                f"Unexpected Decisions API response: {resp.text[:300]}"
+            ) from exc
         confidence = answer.get("confidence")
         return _choice_to_decision(choice, confidence=confidence)
 
@@ -343,10 +373,10 @@ class OpenRouterClient:
 
         return Decision(
             action=str(obj.get("action", "")).strip().lower(),
-            index=obj.get("index"),
+            index=_as_int(obj.get("index")),
             app=obj.get("app"),
             direction=obj.get("direction"),
-            seconds=float(obj.get("seconds", 2.0) or 2.0),
+            seconds=_as_float(obj.get("seconds"), 2.0),
             reason=str(obj.get("reason", "")),
             summary=str(obj.get("summary", "")),
         )
