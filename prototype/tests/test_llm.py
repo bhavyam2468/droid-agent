@@ -6,6 +6,8 @@ import httpx
 from droid_agent.a11y import UIElement
 from droid_agent.adb import InstalledApp
 from droid_agent.config import Config
+import pytest
+
 from droid_agent.llm import OpenRouterClient, extract_json_object
 
 
@@ -156,3 +158,29 @@ def test_decisions_api_exposes_keyboard_input_focused_when_keyboard_open():
         assert decision.index is None
         assert captured["state"]["soft_keyboard_open"] is True
         assert "keyboard_input:focused" in captured["questions"]["next_action"]["criteria"]
+
+
+def test_chat_decision_coerces_string_index():
+    def handler(request: httpx.Request) -> httpx.Response:
+        reply = {"action": "tap", "index": "3", "seconds": "soon", "reason": "x"}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(reply)}}]})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        client = OpenRouterClient(_make_config("test/chat-model"), http_client=http_client)
+        decision = client.decide_action(
+            goal="g", history=[], current_app="a", elements_text="", installed_apps=[]
+        )
+    assert decision.index == 3
+    assert decision.seconds == 2.0
+
+
+def test_network_errors_become_runtime_errors():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("offline", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        client = OpenRouterClient(_make_config("test/chat-model"), http_client=http_client)
+        with pytest.raises(RuntimeError, match="offline"):
+            client.generate_keyboard_input(
+                goal="g", history=[], current_app="a", elements_text="", target_element=None
+            )

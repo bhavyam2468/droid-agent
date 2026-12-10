@@ -8,6 +8,16 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 
+def _env_number[T: (int, float)](key: str, default: T, cast: type[T]) -> T:
+    raw = os.getenv(key, "").strip()
+    if not raw:
+        return default
+    try:
+        return cast(raw)
+    except ValueError as exc:
+        raise ValueError(f"{key} must be a number, got {raw!r}.") from exc
+
+
 @dataclass(frozen=True)
 class Config:
     openrouter_api_key: str
@@ -35,8 +45,8 @@ class Config:
             ).strip(),
             text_model=os.getenv("TEXT_MODEL", "google/gemini-2.5-flash").strip(),
             adb_serial=os.getenv("ADB_SERIAL", "").strip() or None,
-            max_steps=int(os.getenv("MAX_STEPS", "25")),
-            step_delay=float(os.getenv("STEP_DELAY", "1.5")),
+            max_steps=_env_number("MAX_STEPS", 25, int),
+            step_delay=_env_number("STEP_DELAY", 1.5, float),
         )
 
     def validate_for_llm(self) -> None:
