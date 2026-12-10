@@ -54,7 +54,7 @@ class FakeADB:
             "</hierarchy>"
         )
 
-    def open_app(self, query: str) -> str:
+    def open_app(self, query: str, apps: list[InstalledApp] | None = None) -> str:
         self.events.append(f"open_app:{query}")
         self.screen = "uber_home"
         return "com.ubercab"
@@ -137,3 +137,66 @@ def test_uber_booking_pipeline_handoff():
         "tap:540,460",
         "tap:540,1675",
     ]
+
+
+class ScriptedLLM:
+    """Plays back a fixed list of decisions."""
+
+    def __init__(self, decisions: list[Decision]) -> None:
+        self.decisions = decisions
+        self.histories: list[list[str]] = []
+
+    def decide_action(self, goal, history, *args, **kwargs) -> Decision:
+        self.histories.append(list(history))
+        return self.decisions.pop(0)
+
+    def generate_keyboard_input(self, goal, history, current_app, elements_text, target_element):
+        self.target = target_element
+        return KeyboardInput(text="hello", press_enter=False)
+
+
+def test_bad_index_is_reported_back_instead_of_crashing():
+    adb = FakeADB()
+    llm = ScriptedLLM([
+        Decision(action="tap", index=42, reason="hallucinated"),
+        Decision(action="done", summary="gave up nicely"),
+    ])
+    pipeline = DroidPipeline(adb=adb, llm=llm, max_steps=5, step_delay=0.0, logger=lambda _: None)
+
+    result = pipeline.run("anything")
+
+    assert result.success is True
+    assert adb.events == []
+    assert "Action tap failed" in llm.histories[1][0]
+
+
+class TwoFieldADB(FakeADB):
+    """A form with two inputs where tapping the second one doesn't report focus."""
+
+    def dump_ui_xml(self) -> str:
+        return (
+            "<hierarchy>"
+            '<node text="Name" class="android.widget.EditText" bounds="[0,0][1000,100]" clickable="true"/>'
+            '<node text="City" class="android.widget.EditText" bounds="[0,200][1000,300]" clickable="true"/>'
+            "</hierarchy>"
+        )
+
+    def tap(self, x: int, y: int) -> None:
+        self.events.append(f"tap:{x},{y}")
+
+    def type_text(self, text: str, press_enter: bool = False) -> None:
+        self.events.append(f"type:{text}")
+
+
+def test_keyboard_handoff_keeps_the_field_that_was_tapped():
+    adb = TwoFieldADB()
+    llm = ScriptedLLM([
+        Decision(action="keyboard_input", index=1),
+        Decision(action="done", summary="typed"),
+    ])
+    pipeline = DroidPipeline(adb=adb, llm=llm, max_steps=5, step_delay=0.0, logger=lambda _: None)
+
+    pipeline.run("fill in the city")
+
+    assert llm.target.text == "City"
+    assert adb.events == ["tap:500,250", "type:hello"]

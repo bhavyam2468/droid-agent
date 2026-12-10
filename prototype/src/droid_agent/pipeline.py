@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
 from droid_agent.a11y import UIElement, format_elements_for_llm, parse_ui_tree
-from droid_agent.adb import ADBController, InstalledApp
+from droid_agent.adb import ADBController, ADBError, InstalledApp
 from droid_agent.llm import Decision, KeyboardInput
 
 
@@ -104,14 +104,21 @@ class DroidPipeline:
                     success=False, summary=reason, steps_taken=step, history=history
                 )
 
-            step_record = self._execute_decision(
-                decision=decision,
-                goal=goal,
-                history=history,
-                current_app=current_app,
-                elements=elements,
-                elements_text=elements_text,
-            )
+            try:
+                step_record = self._execute_decision(
+                    decision=decision,
+                    goal=goal,
+                    history=history,
+                    current_app=current_app,
+                    elements=elements,
+                    elements_text=elements_text,
+                    installed_apps=installed_apps,
+                )
+            except (IndexError, ValueError, ADBError) as exc:
+                # A bad index or an app that won't launch shouldn't end the run. Put the
+                # error in the history so the Decisions model can pick something else.
+                step_record = f"Action {decision.action} failed: {exc}"
+                self.log(f"[pipeline] {step_record}")
             history.append(step_record)
 
             if self.step_delay > 0 and decision.action != "wait":
@@ -132,6 +139,7 @@ class DroidPipeline:
         current_app: str,
         elements: list[UIElement],
         elements_text: str,
+        installed_apps: list[InstalledApp] | None = None,
     ) -> str:
         action = decision.action
 
@@ -152,9 +160,7 @@ class DroidPipeline:
                 refreshed = parse_ui_tree(xml_str)
                 if refreshed:
                     elements_text = format_elements_for_llm(refreshed)
-                    focused = next((e for e in refreshed if e.focused or e.editable), None)
-                    if focused is not None:
-                        target = focused
+                    target = self._refocus_target(refreshed, target)
 
             self.log(
                 f"[pipeline] Handing off to Keyboard LLM "
@@ -176,7 +182,7 @@ class DroidPipeline:
         if action == "open_app":
             if not decision.app:
                 raise ValueError("open_app decision missing 'app' field.")
-            pkg = self.adb.open_app(decision.app)
+            pkg = self.adb.open_app(decision.app, apps=installed_apps)
             return f"Opened app {decision.app} ({pkg})"
 
         if action == "scroll":
@@ -202,6 +208,20 @@ class DroidPipeline:
             return f"Waited {secs:.1f}s"
 
         return f"Ignored unknown action: {action}"
+
+    @staticmethod
+    def _refocus_target(refreshed: list[UIElement], tapped: UIElement) -> UIElement:
+        """Find the field we just tapped in the re-dumped tree.
+
+        Prefer whatever now has focus. Otherwise look for the same field by bounds,
+        and only then fall back to the element we tapped. Picking "the first editable"
+        would hand the Keyboard LLM the wrong field on screens with several inputs.
+        """
+        focused = next((e for e in refreshed if e.focused), None)
+        if focused is not None:
+            return focused
+        same = next((e for e in refreshed if e.bounds == tapped.bounds), None)
+        return same if same is not None else tapped
 
     @staticmethod
     def _get_element(elements: list[UIElement], index: int | None) -> UIElement:
