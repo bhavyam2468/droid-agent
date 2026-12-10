@@ -15,6 +15,8 @@ import dev.droidagent.core.live.LiveConfig
  * own voice from the speaker doesn't count as the user barging in.
  */
 internal class MicCapture(
+    /** Called on the capture thread if the recorder dies mid-session (another app took the mic, etc). */
+    private val onError: (String) -> Unit = {},
     private val onFrame: (base64Pcm: String, level: Float, bands: FloatArray) -> Unit,
 ) {
     @Volatile private var running = false
@@ -51,7 +53,12 @@ internal class MicCapture(
             record.startRecording()
             while (running) {
                 val read = record.read(buffer, 0, frameBytes)
-                if (read <= 0) continue
+                if (read == 0) continue
+                if (read < 0) {
+                    // An error code: the recorder won't recover, and retrying would spin a core.
+                    if (running) onError("Microphone stopped (error $read)")
+                    break
+                }
                 Pcm.spectrum(buffer, read, LiveConfig.INPUT_SAMPLE_RATE, bands)
                 onFrame(Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP), Pcm.level(buffer, read), bands)
             }

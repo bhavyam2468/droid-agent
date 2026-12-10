@@ -31,6 +31,11 @@ class MainActivity : Activity(), Stage.Listener {
 
     override fun onResume() {
         super.onResume()
+        refresh()
+    }
+
+    /** Swap between setup and the stage as permissions change. */
+    private fun refresh() {
         val needsSetup = PermissionRows(this, tokens).missing > 0
         if (needsSetup != showingSetup) {
             showingSetup = needsSetup
@@ -47,7 +52,8 @@ class MainActivity : Activity(), Stage.Listener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        onResume()
+        // Calling onResume() here would replay the lifecycle callback; just re-check.
+        refresh()
     }
 
     override fun onLineTapped() {

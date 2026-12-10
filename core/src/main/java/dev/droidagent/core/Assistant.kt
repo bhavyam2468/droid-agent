@@ -88,7 +88,7 @@ object Assistant {
             onEvent = ::onEvent,
             onError = { message -> onMain { end(message) } },
         )
-        private val mic = MicCapture { pcm, level, bands ->
+        private val mic = MicCapture(onError = { message -> onMain { end(message) } }) { pcm, level, bands ->
             if (isCurrent) {
                 micLevel = level
                 bands.copyInto(micBands)
